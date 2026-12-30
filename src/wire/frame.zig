@@ -20,6 +20,8 @@ pub fn Frame(comptime Code: type) type {
         code: Code,
         payload: []const u8 = "",
 
+        pub const header_size = @sizeOf(u32) + @sizeOf(Code);
+
         pub fn read(
             r: *Reader,
             max_len: u32,
@@ -40,17 +42,27 @@ pub fn Frame(comptime Code: type) type {
             };
         }
 
+        pub fn writeHeader(
+            self: Self,
+            w: *Writer,
+        ) WriteError!void {
+            if (self.payload.len > std.math.maxInt(u32) - @sizeOf(Code))
+                return WriteError.LengthOverflow;
+            if (w.remaining() < header_size)
+                return WriteError.InsufficientSpace;
+
+            const len: u32 = @intCast(self.payload.len + @sizeOf(Code));
+            try w.writeInt(u32, len);
+            try w.writeInt(Code, self.code);
+        }
+
         pub fn write(
             self: Self,
             w: *Writer,
         ) WriteError!void {
-            if (self.payload.len > std.math.maxInt(u32) - @sizeOf(Code)) return WriteError.LengthOverflow;
+            if (w.remaining() < header_size or self.payload.len > w.remaining() - header_size) return WriteError.InsufficientSpace;
 
-            const len: u32 = @intCast(self.payload.len + @sizeOf(Code));
-            if (w.remaining() < @sizeOf(u32) or len > w.remaining() - @sizeOf(u32)) return WriteError.InsufficientSpace;
-
-            try w.writeInt(u32, len);
-            try w.writeInt(Code, self.code);
+            try self.writeHeader(w);
             try w.writeBytes(self.payload);
         }
     };
